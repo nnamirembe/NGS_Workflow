@@ -1,0 +1,196 @@
+---
+title: "NGS Pipeline"
+output: html_document
+---
+
+This document describes analysis of raw reads after sequencing includes;
+
+- Fastqc
+- Trimming
+- Fastqc of trimming reads
+- Assembly (De novo and Reference Mapping)
+
+### FASTQC
+## Pre-Trimming Quality Control
+This is done to analyse the quality of sequenced reads.
+An html report is generated along with a zipped file.
+
+# Steps
+1. Create a directory for fastqc report
+2. Inculde the fastq files in this 
+3. Run the command 
+
+```{bash}
+#| eval: false
+
+# Using a server like HPC 
+# Load modules
+module load app/fastqc
+module load app/TrimGalore!
+module load app/SPAdes
+module load python/2.7.11
+module load python/3.7.2
+
+```
+
+Pre_QC
+```{bash}
+#| eval: false
+mkdir -p qc_pre # QC before trimming
+
+
+fastqc -o qc_pre sample_R1.fastq.gz sample_R2.fastq.gz
+
+```
+
+## MultiQC
+Gives a summary report for multiple Fastqc files.
+
+### Trimming
+
+- Always trim the first and last 5 bases for each read. Ensures no adapters are carried along downstream.
+- Filter out bad quality; reads not meeting the qc threshold.
+
+## TrimGalore
+
+Takes a number of options e.g;
+
+-q/--quality 
+The Default Phred score is 20 but you can specify which phred score to use.
+Any read with QC less than 20 is trimmed.
+
+--fastqc
+Runs FASTQC in default mode once trimming is complete.
+
+--illumina
+
+--length<INT>
+Discard reads shorter than specified length INT because of either quality or adapter trimming.
+
+
+```{bash}
+#| eval: false
+trim_galore [options] <filename(s)>
+
+# Example
+trim_galore --paired \
+            --quality 20 \
+	          --length 20 \
+            --fastqc \
+            --gzip \
+            -o trimmed_reads \
+            "sample_R1.fastq.gz" "sample_R2.fastq.gz"
+
+```
+
+## Trimmomatic
+
+- Specify whether it's paired end [PE] or single end [SE] reads.
+
+- Specify threads to use.
+- Input files 
+- Names to give output files
+ILLUMINACLIP: Cut adapter and other Illumina-specific sequences from the read
+SLIDINGWINDOW: Perform a sliding window trimming, cutting once the average quality within the window falls below a threshold
+LEADING: Cut bases off the start of a read, if below a threshold quality
+TRAILING: Cut bases off the end of a read, if below a threshold quality
+CROP: Cut the read to a specified length
+HEADCROP: Cut the specified number of bases from the start of the read 4
+MINLEN: Drop the read if it is below a specified length
+TOPHRED33: Convert quality scores to Phred-33
+TOPHRED64: Convert quality scores to Phred-64
+
+
+Sliding window: Cut reads when average quality drops below threshold(Q20)
+
+Length filtering: Discard reads that fall below a minimum length cutoff.
+
+```{bash}
+#| eval: false
+trimmomatic PE \
+    threads \
+    sample_R1.fastq.gz sample_R2.fastq.gz \
+    sample_R1_paired.fq.gz sample_R1_unpaired.fq.gz \
+    sample_R2_paired.fq.gz sample_R2_unpaired.fq.gz \
+    ILLUMINACLIP:2:30:10 \
+    LEADING:3 TRAILING:3 \
+    SLIDINGWINDOW:4:15 \
+    MINLEN:36
+```
+
+# Expected output
+e.g sample_R1.trim.fastq.gz
+
+### Fastqc on trimmed reads
+```{bash}
+#| eval: false
+fastqc *trim.fastq.gz
+```
+
+### Assembly
+
+## De novo assembly
+Use SPAdes
+Input data- trimmed reads files
+```{bash}
+#| eval: false
+spades.py \ 
+    -t 8 \ #threads
+    -1 <R1_filename> \
+    -2 <R2_filename> \
+    -o spades_assembly
+```
+
+Expected output;
+- contigs.fasta
+- scaffolds.fasta
+- assembly_graph_with scaffolds.gfa
+- assembly_graph.fastg
+
+## Reference Mapping
+Use Burrows Wheeler Aligner (BWA) Or Bowtie2 then Samtools to process the data.
+It indexes the reference genome and aligns reads to the ref genome.
+
+STEPS:
+1. Download the reference genome (.fasta or .fa format) from NCBI
+2. Index the ref genome
+```{bash}
+#| eval: false
+bwa index <location of ref genome>
+```
+
+3. Align reads (BWA-MEM)
+```{bash}
+#| eval: false
+bwa mem \
+  ref_seq trimmed_R1 trimmed_R2 > aligned_reads.sam
+```
+
+4. Convert SAM to BAM (USE samtools)
+```{bash}
+#| eval: false
+samtools view -Sb aligned_reads.sam > aligned_reads.bam
+```
+
+5. Sort the BAM file by genomic coordinates
+```{bash}
+#| eval: false
+samtools sort aligned_reads.bam -o sorted_reads.bam
+
+```
+
+6. Index the sorted BAM file
+```{bash}
+#| eval: false
+samtools index sorted_reads.bam
+```
+
+7. Generate alignment statistics
+```{bash}
+#| eval: false
+samtools flagstat sorted_reads.bam > alignment_stats.txt
+
+# To view header of BAM file:
+samtools view -H sorted_reads.bam
+```
+
